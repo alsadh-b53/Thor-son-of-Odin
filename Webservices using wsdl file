@@ -1,0 +1,75 @@
+ DATA : ls_input_proxy    TYPE zdbmsi_dbm430_firebase_push_n1, "zdbm_pimt_dbm430_firebase_pus1,
+         ls_responce_proxy TYPE zdbmsi_dbm430_firebase_push_no, "zdbm_pimt_dbm430_firebase_push,
+         ls_proxy_class    TYPE REF TO zdbmco_si_dbm430_firebase_push . "zdbm_pico_si_dbm430_firebase_p.
+
+  DATA : lo_sys_fault  TYPE REF TO cx_ai_system_fault,
+         lv_error_text TYPE string,
+         lv_code_text  TYPE string.
+
+
+  TRY.
+      CREATE OBJECT ls_proxy_class.
+    CATCH cx_ai_system_fault.
+  ENDTRY.
+
+  IF it_user_det[] IS NOT INITIAL.
+
+    SORT it_user_det BY zuser.
+    DELETE ADJACENT DUPLICATES FROM it_user_det COMPARING zuser.
+
+    SELECT zuser,
+           zregid
+      FROM zcrmt_user_regid
+      INTO TABLE @DATA(lt_registration_id)
+      FOR ALL ENTRIES IN @it_user_det
+      WHERE zuser = @it_user_det-zuser.
+  ENDIF.
+
+  IF lt_registration_id[] IS NOT INITIAL.
+
+    LOOP AT lt_registration_id[]  ASSIGNING FIELD-SYMBOL(<fs_reg_id>).
+
+      ls_input_proxy-si_dbm430_firebase_push_notifi-message-token = <fs_reg_id>-zregid.
+
+
+      ls_input_proxy-si_dbm430_firebase_push_notifi-message-data[] = VALUE #( ( body  = iv_body
+                                                                                title = iv_title
+                                                                                image = ''
+                                                                              ) ).
+      IF ls_proxy_class IS BOUND.
+
+            TRY.
+                CALL METHOD ls_proxy_class->si_dbm430_firebase_push_notifi
+                  EXPORTING
+                    si_dbm430_firebase_push_notif1 = ls_input_proxy
+                  IMPORTING
+                    si_dbm430_firebase_push_notifi = ls_responce_proxy.
+
+            IF ls_responce_proxy-si_dbm430_firebase_push_notifi-name CP 'projects/prism-da1b7/messages*'.
+
+              et_return[] =  VALUE #( BASE et_return[] ( number     = 025 type = 'S' id = 'ZCRM_MC'
+                                                         message    = |Notification sent successfully to { <fs_reg_id>-zuser }|
+                                                         message_v1 = <fs_reg_id>-zuser ) ).
+            ELSE."IF ls_responce_proxy-si_dbm430_firebase_push_notifi-name EQ 1.
+              et_return[] =  VALUE #( BASE et_return[] ( number     = 026 type = 'E' id = 'ZCRM_MC'
+                                                         message    = |Notification sending failed to { <fs_reg_id>-zuser }|
+                                                         message_v1 = <fs_reg_id>-zuser
+                                      ) ).
+            ENDIF.
+          CATCH cx_ai_system_fault INTO DATA(ls_error).
+            et_return[] =  VALUE #( BASE et_return[] ( number     = 026 type = 'E' id = 'ZCRM_MC'
+                                                       message    = |Notification sending failed to { <fs_reg_id>-zuser }|
+                                                       message_v1 = <fs_reg_id>-zuser
+                                    ) ).
+        ENDTRY.
+      ENDIF.
+    ENDLOOP.
+    COMMIT WORK.
+    CLEAR ls_proxy_class.
+
+  ELSE.
+    et_return[] =  VALUE #( ( type = 027  message = 'Registration ID missing' ) ).
+    RETURN.
+  ENDIF.
+
+ENDFUNCTION.
